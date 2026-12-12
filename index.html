@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surface Defects &mdash; a model that names the flaw in steel</title>
+<meta name="description" content="A ResNet18 classifier that names the defect in a steel surface, with a Grad-CAM heatmap showing where it looked. Pattern Recognition course project.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script>document.documentElement.className += " js";</script>
+</head>
+<body>
+
+<div class="rail" aria-hidden="true"></div>
+<div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Surface Defects</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#demo">Live demo</a>
+      <a href="#idea">Idea</a>
+      <a href="#defects">Defects</a>
+      <a href="#flow">Pipeline</a>
+      <a href="#network">Network</a>
+      <a href="#heatmap">Heatmap</a>
+      <a href="#results">Results</a>
+      <a href="#limits">Limits</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">Pattern Recognition Course Project</p>
+        <h1>Surface Defects</h1>
+        <p class="lead">A model that names the flaw in steel</p>
+        <p class="sub">Intelligent surface defect detection and classification</p>
+        <div class="hero-rule" aria-hidden="true"></div>
+        <ul class="hero-tools">
+          <li>PyTorch</li>
+          <li>ResNet18</li>
+          <li>Grad-CAM</li>
+          <li>NEU-CLS</li>
+        </ul>
+        <a href="#demo" class="demo-btn hero-demo">Try the live demo <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="mosaic" id="mosaic" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- LIVE DEMO -->
+  <section class="section section-alt" id="demo" aria-labelledby="demo-title">
+    <div class="wrap">
+      <div class="section-head reveal demo-head">
+        <p class="eyebrow">Live demo</p>
+        <h2 id="demo-title">What’s the defect?</h2>
+        <div class="rule" aria-hidden="true"></div>
+        <p>Choose a close-up of a steel surface with one visible defect.</p>
+      </div>
+      <div class="demo-shell" id="demo-shell">
+        <div class="demo-main">
+          <div class="demo-upload" id="steel-drop-zone">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4m-4 4 4-4 4 4M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+            <div><h3 id="upload-label">Drop an image here</h3><p id="upload-hint">JPG, PNG, WebP, or BMP &middot; Up to 16 megapixels</p></div>
+            <button class="demo-btn" type="button" id="steel-choose" disabled>Choose image</button>
+            <input id="steel-input" type="file" accept="image/jpeg,image/png,image/webp,image/bmp,.bmp" hidden>
+          </div>
+          <p class="demo-status" role="status" id="steel-status">Runs offline in your browser. Your image stays on this device.</p>
+          <noscript><p class="demo-status">Turn on JavaScript to run the classifier.</p></noscript>
+          <div class="demo-visuals" id="steel-visuals" hidden>
+            <figure>
+              <canvas id="steel-preview" width="224" height="224" role="img" aria-label="Uploaded image in model input size"></canvas>
+              <figcaption>Model input <span>224 × 224</span></figcaption>
+            </figure>
+            <figure id="steel-heat-figure" hidden>
+              <canvas id="steel-heat" width="224" height="224" role="img" aria-label="Grad-CAM heatmap for the predicted class"></canvas>
+              <figcaption>Grad-CAM <span>Warmer = stronger</span></figcaption>
+            </figure>
+          </div>
+        </div>
+        <div class="demo-output">
+          <p class="eyebrow">Prediction</p>
+          <div id="steel-empty" class="demo-empty"><h3>No image yet</h3><p>The predicted defect and scores for all six classes will appear here.</p></div>
+          <div id="steel-result" hidden>
+            <div class="demo-winner"><h3 id="steel-label"></h3><p id="steel-confidence"></p></div>
+            <ul id="steel-scores" class="demo-scores" aria-label="Confidence by class"></ul>
+          </div>
+        </div>
+      </div>
+      <p class="demo-limit">This model always picks one of six defect types. It cannot tell you whether steel is defect-free, find multiple defects, or confirm the heatmap is the actual damaged area.</p>
+    </div>
+  </section>
+
+  <!-- THE IDEA -->
+  <section class="section" id="idea">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Idea</p>
+        <h2>The idea in three things</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-3">
+        <article class="card reveal">
+          <h3>The image</h3>
+          <p>One close-up picture of a steel surface.</p>
+        </article>
+        <article class="card reveal">
+          <h3>The network</h3>
+          <p>A trained model that names the defect.</p>
+        </article>
+        <article class="card reveal">
+          <h3>The heatmap</h3>
+          <p>The part of the picture that decided it.</p>
+        </article>
+      </div>
+      <p class="note reveal">Image &middot; Network &middot; Heatmap: everything else comes from these.</p>
+    </div>
+  </section>
+
+  <!-- THE DEFECTS -->
+  <section class="section section-alt" id="defects">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Defects</p>
+        <h2>The six kinds of defect</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-3 defects">
+        <article class="defect reveal">
+          <span class="defect-num">01</span>
+          <h3>Crazing</h3>
+          <p>Fine cracks that spread in a web.</p>
+        </article>
+        <article class="defect reveal">
+          <span class="defect-num">02</span>
+          <h3>Inclusion</h3>
+          <p>Dirt or other metal pressed into the surface.</p>
+        </article>
+        <article class="defect reveal">
+          <span class="defect-num">03</span>
+          <h3>Patches</h3>
+          <p>Flat areas that do not match the rest.</p>
+        </article>
+        <article class="defect reveal">
+          <span class="defect-num">04</span>
+          <h3>Pitted surface</h3>
+          <p>Small pits and holes in the steel.</p>
+        </article>
+        <article class="defect reveal">
+          <span class="defect-num">05</span>
+          <h3>Rolled-in scale</h3>
+          <p>Mill scale rolled into the surface.</p>
+        </article>
+        <article class="defect reveal">
+          <span class="defect-num">06</span>
+          <h3>Scratches</h3>
+          <p>Long thin lines cut into the steel.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- PIPELINE -->
+  <section class="section" id="flow">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">One Image</p>
+        <h2>How one image flows</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <ol class="flow">
+        <li class="flow-step reveal">
+          <span class="flow-num">1</span>
+          <h3>The photo</h3>
+          <p>One picture of the surface, taken close up.</p>
+        </li>
+        <li class="flow-step reveal">
+          <span class="flow-num">2</span>
+          <h3>The clean-up</h3>
+          <p>Greyscale, resized to 224 by 224, turned into numbers.</p>
+        </li>
+        <li class="flow-step reveal">
+          <span class="flow-num">3</span>
+          <h3>The network</h3>
+          <p>ResNet18 reads it and scores all six defects.</p>
+        </li>
+        <li class="flow-step reveal">
+          <span class="flow-num">4</span>
+          <h3>The answer</h3>
+          <p>The top defect, its confidence, and the heatmap.</p>
+        </li>
+      </ol>
+      <div class="chain reveal" aria-label="Steps the image passes through">
+        <span>Photo</span><span>Grey</span><span>Resize</span><span>Network</span><span>Scores</span><span class="on">Top pick</span><span class="on">Heatmap</span><span>Saved</span>
+      </div>
+      <p class="note reveal">The first two steps happen to every image before the network sees it.</p>
+    </div>
+  </section>
+
+  <!-- NETWORK -->
+  <section class="section section-alt" id="network">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Network</p>
+        <h2>Why start from a trained network</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-2 compare">
+        <article class="compare-col reveal">
+          <h3 class="compare-title muted">Starting from zero</h3>
+          <ul class="ticks">
+            <li>Every filter is learned from our images.</li>
+            <li>Needs thousands of pictures to work well.</li>
+            <li>Slow: many passes over the data.</li>
+            <li>On a small set it memorises instead of learning.</li>
+          </ul>
+        </article>
+        <article class="compare-col accent reveal">
+          <h3 class="compare-title">Starting from a trained eye</h3>
+          <ul class="ticks">
+            <li>ResNet18 already knows edges and textures.</li>
+            <li>We replace the last layer with six outputs.</li>
+            <li>Training adapts the whole network to steel.</li>
+            <li>The default run is short: 15 epochs.</li>
+          </ul>
+        </article>
+      </div>
+      <p class="note reveal">The last layer is the only new part. Everything under it starts from something that already sees.</p>
+    </div>
+  </section>
+
+  <!-- HEATMAP -->
+  <section class="section" id="heatmap">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Heatmap</p>
+        <h2>The heatmap: where it looked</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-2">
+        <article class="card reveal">
+          <h3>What it shows</h3>
+          <ul class="ticks">
+            <li>A colour map laid over the same image.</li>
+            <li>Hot means the network leaned on that spot.</li>
+            <li>Cooler areas had weaker positive support for the predicted class.</li>
+          </ul>
+        </article>
+        <article class="card reveal">
+          <h3>Why it matters</h3>
+          <ul class="ticks">
+            <li>You can check it looks at the defect.</li>
+            <li>The map can help you spot what the model relied on when it gets a prediction wrong.</li>
+            <li>It is evidence, not a second answer.</li>
+          </ul>
+        </article>
+      </div>
+      <p class="note reveal">The heatmap is a coarse explanation of one prediction, not a measured defect boundary.</p>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section class="section section-alt" id="results">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Results</p>
+        <h2>What the results look like</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat reveal">
+          <span class="stat-num" data-count="99.63" data-decimals="2" data-suffix="%">99.63%</span>
+          <span class="stat-label">test accuracy</span>
+        </div>
+        <div class="stat reveal">
+          <span class="stat-num" data-count="269" data-decimals="0" data-suffix=" / 270">269 / 270</span>
+          <span class="stat-label">test images correct</span>
+        </div>
+        <div class="stat reveal">
+          <span class="stat-num" data-count="3.4" data-decimals="1" data-suffix=" ms">3.4 ms</span>
+          <span class="stat-label">per image on CPU</span>
+        </div>
+      </div>
+
+      <div class="results-grid">
+        <figure class="figure reveal">
+          <button class="figure-btn" id="matrix-open" type="button" aria-label="Open the confusion matrix at full size">
+            <img src="images/confusion-matrix.png" alt="Confusion matrix over the 270 test images for the six defect classes: every cell is correct except one scratches image predicted as inclusion." width="900" height="750" loading="lazy">
+          </button>
+          <figcaption>
+            <strong>Confusion matrix</strong> on the test set. Rows are the true class, columns the predicted class. One image is off the diagonal: a scratch read as an inclusion.
+          </figcaption>
+        </figure>
+
+        <div class="table-wrap reveal">
+          <table class="metrics">
+            <caption>Test set, per class</caption>
+            <thead>
+              <tr>
+                <th scope="col">Class</th>
+                <th scope="col">Precision</th>
+                <th scope="col">Recall</th>
+                <th scope="col">F1</th>
+                <th scope="col">Images</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">crazing</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
+              <tr><th scope="row">inclusion</th><td class="off">0.9783</td><td>1.0000</td><td>0.9890</td><td>45</td></tr>
+              <tr><th scope="row">patches</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
+              <tr><th scope="row">pitted_surface</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
+              <tr><th scope="row">rolled-in_scale</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
+              <tr><th scope="row">scratches</th><td>1.0000</td><td class="off">0.9778</td><td>0.9888</td><td>45</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><th scope="row">accuracy</th><td>&mdash;</td><td>&mdash;</td><td>0.9963</td><td>270</td></tr>
+              <tr><th scope="row">macro avg</th><td>0.9964</td><td>0.9963</td><td>0.9963</td><td>270</td></tr>
+              <tr><th scope="row">weighted avg</th><td>0.9964</td><td>0.9963</td><td>0.9963</td><td>270</td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <p class="note reveal">One error in 270: a scratch read as an inclusion. That is the entire gap between 99.63% and 100%.</p>
+    </div>
+  </section>
+
+  <!-- LIMITS -->
+  <section class="section" id="limits">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Limit</p>
+        <h2>What it is, and what it is not</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-2 compare">
+        <article class="compare-col reveal">
+          <h3 class="compare-title">What it is</h3>
+          <ul class="ticks">
+            <li>A classifier: one defect, one label.</li>
+            <li>The picture is already cropped around it.</li>
+            <li>The answer comes with a confidence.</li>
+          </ul>
+        </article>
+        <article class="compare-col not reveal">
+          <h3 class="compare-title">What it is not</h3>
+          <ul class="ticks">
+            <li>A detector: it will not find several defects in one wide photo.</li>
+            <li>It does not draw a box around the defect.</li>
+            <li>That needs a different dataset and a different model.</li>
+          </ul>
+        </article>
+      </div>
+      <p class="note reveal">The dataset is built this way: every picture holds one defect, already cropped and centred.</p>
+    </div>
+  </section>
+
+  <!-- STACK -->
+  <section class="section section-alt" id="stack">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">Built With</p>
+        <h2>The pieces it is made of</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="stack">
+        <div class="stack-item reveal">
+          <h3>PyTorch</h3>
+          <p>The framework the model is written in.</p>
+        </div>
+        <div class="stack-item reveal">
+          <h3>ResNet18</h3>
+          <p>A network pretrained on millions of images, with its last layer replaced by six outputs.</p>
+        </div>
+        <div class="stack-item reveal">
+          <h3>Grad-CAM</h3>
+          <p>Draws the heatmap that shows where the answer came from.</p>
+        </div>
+        <div class="stack-item reveal">
+          <h3>NEU-CLS</h3>
+          <p>The steel defect dataset: six classes, one defect per cropped picture.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SUMMARY -->
+  <section class="section summary" id="summary">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Takeaway</p>
+        <h2>Summary</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="summary-lines reveal">
+        <p>A steel surface photo goes in, a defect name comes out.</p>
+        <p>Six defect types, learned from a pretrained network.</p>
+        <p>And a heatmap that shows where it looked.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>Surface Defects &middot; Pattern Recognition course project</p>
+    <p>Intelligent surface defect detection and classification</p>
+    <a href="#top" class="to-top">Back to top</a>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Confusion matrix, full size" hidden>
+  <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close">&times;</button>
+  <img src="images/confusion-matrix.png" alt="Confusion matrix over the 270 test images for the six defect classes." width="900" height="750">
+</div>
+
+<script src="script.js"></script>
+<script src="classifier.js"></script>
+</body>
+</html>
