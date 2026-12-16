@@ -814,3 +814,24 @@ h2 {
   .demo-btn, .demo-upload { transition: none; }
 }
 @media print { #demo, .hero-demo { display: none; } }
+
+/* ------------------------------------------------------------------
+   Additions for the KNN pipeline page
+   ------------------------------------------------------------------ */
+.flow-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.figure > img { display: block; width: 100%; height: auto; border-radius: 6px; }
+#classifier .figure { margin-top: 40px; }
+.results-grid.second { margin-top: 40px; }
+.demo-visuals { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.demo-scale {
+  margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line);
+  font-size: 12px; line-height: 1.45; color: var(--muted);
+}
+@media (max-width: 900px) {
+  .flow-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .results-grid.second { margin-top: 28px; }
+}
+@media (max-width: 520px) {
+  .flow-6 { grid-template-columns: minmax(0, 1fr); }
+  #classifier .figure { margin-top: 26px; }
+}

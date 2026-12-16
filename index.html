@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Surface Defects &mdash; a model that names the flaw in steel</title>
-<meta name="description" content="A ResNet18 classifier that names the defect in a steel surface, with a Grad-CAM heatmap showing where it looked. Pattern Recognition course project.">
+<meta name="description" content="A KNN classifier that names the defect in a steel surface from 32 image features, with the pre-processing, segmentation and feature steps shown live in the browser. Pattern Recognition course project.">
 <meta name="color-scheme" content="light">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
@@ -26,8 +26,7 @@
       <a href="#idea">Idea</a>
       <a href="#defects">Defects</a>
       <a href="#flow">Pipeline</a>
-      <a href="#network">Network</a>
-      <a href="#heatmap">Heatmap</a>
+      <a href="#features">Features</a>
       <a href="#results">Results</a>
       <a href="#limits">Limits</a>
     </nav>
@@ -46,10 +45,10 @@
         <p class="sub">Intelligent surface defect detection and classification</p>
         <div class="hero-rule" aria-hidden="true"></div>
         <ul class="hero-tools">
-          <li>PyTorch</li>
-          <li>ResNet18</li>
-          <li>Grad-CAM</li>
-          <li>NEU-CLS</li>
+          <li>Python</li>
+          <li>OpenCV</li>
+          <li>scikit-learn</li>
+          <li>NEU-DET</li>
         </ul>
         <a href="#demo" class="demo-btn hero-demo">Try the live demo <span aria-hidden="true">↓</span></a>
       </div>
@@ -78,25 +77,30 @@
           <noscript><p class="demo-status">Turn on JavaScript to run the classifier.</p></noscript>
           <div class="demo-visuals" id="steel-visuals" hidden>
             <figure>
-              <canvas id="steel-preview" width="224" height="224" role="img" aria-label="Uploaded image in model input size"></canvas>
-              <figcaption>Model input <span>224 × 224</span></figcaption>
+              <canvas id="steel-preview" width="128" height="128" role="img" aria-label="Uploaded image after greyscale, resize and CLAHE enhancement"></canvas>
+              <figcaption>Enhanced input <span>128 × 128</span></figcaption>
             </figure>
-            <figure id="steel-heat-figure" hidden>
-              <canvas id="steel-heat" width="224" height="224" role="img" aria-label="Grad-CAM heatmap for the predicted class"></canvas>
-              <figcaption>Grad-CAM <span>Warmer = stronger</span></figcaption>
+            <figure>
+              <canvas id="steel-mask" width="128" height="128" role="img" aria-label="Otsu threshold mask of the enhanced image"></canvas>
+              <figcaption>Otsu mask <span>Bright = above the threshold</span></figcaption>
+            </figure>
+            <figure>
+              <canvas id="steel-edges" width="128" height="128" role="img" aria-label="Canny edge map of the enhanced image"></canvas>
+              <figcaption>Edge map <span>Canny 50 / 150</span></figcaption>
             </figure>
           </div>
         </div>
         <div class="demo-output">
           <p class="eyebrow">Prediction</p>
-          <div id="steel-empty" class="demo-empty"><h3>No image yet</h3><p>The predicted defect and scores for all six classes will appear here.</p></div>
+          <div id="steel-empty" class="demo-empty"><h3>No image yet</h3><p>The predicted defect and its distance to all six classes will appear here.</p></div>
           <div id="steel-result" hidden>
             <div class="demo-winner"><h3 id="steel-label"></h3><p id="steel-confidence"></p></div>
-            <ul id="steel-scores" class="demo-scores" aria-label="Confidence by class"></ul>
+            <ul id="steel-scores" class="demo-scores" aria-label="Distance to the nearest training image of each class"></ul>
+            <p class="demo-scale">Distance to the nearest training image of each class, in the 10 PCA dimensions the model uses. Shorter is closer.</p>
           </div>
         </div>
       </div>
-      <p class="demo-limit">This model always picks one of six defect types. It cannot tell you whether steel is defect-free, find multiple defects, or confirm the heatmap is the actual damaged area.</p>
+      <p class="demo-limit">This model always picks one of six defect types. It cannot tell you whether steel is defect-free, and it reads one defect per picture. The mask and edge map are what the features are measured on, not a defect boundary.</p>
     </div>
   </section>
 
@@ -114,15 +118,15 @@
           <p>One close-up picture of a steel surface.</p>
         </article>
         <article class="card reveal">
-          <h3>The network</h3>
-          <p>A trained model that names the defect.</p>
+          <h3>The 32 features</h3>
+          <p>Each picture becomes 32 numbers that describe its brightness, texture and edges.</p>
         </article>
         <article class="card reveal">
-          <h3>The heatmap</h3>
-          <p>The part of the picture that decided it.</p>
+          <h3>The classifier</h3>
+          <p>A KNN model compares those numbers with 1,080 labelled pictures and names the defect.</p>
         </article>
       </div>
-      <p class="note reveal">Image &middot; Network &middot; Heatmap: everything else comes from these.</p>
+      <p class="note reveal">Image &middot; Features &middot; Classifier: everything else comes from these.</p>
     </div>
   </section>
 
@@ -177,99 +181,161 @@
         <h2>How one image flows</h2>
         <div class="rule" aria-hidden="true"></div>
       </div>
-      <ol class="flow">
+      <ol class="flow flow-6">
         <li class="flow-step reveal">
           <span class="flow-num">1</span>
-          <h3>The photo</h3>
-          <p>One picture of the surface, taken close up.</p>
+          <h3>Sensing</h3>
+          <p>The photo is loaded: one close-up of the surface, 200 by 200 pixels.</p>
         </li>
         <li class="flow-step reveal">
           <span class="flow-num">2</span>
-          <h3>The clean-up</h3>
-          <p>Greyscale, resized to 224 by 224, turned into numbers.</p>
+          <h3>Pre-processing</h3>
+          <p>Greyscale, resized to 128 by 128, blurred, then CLAHE evens out the contrast.</p>
         </li>
         <li class="flow-step reveal">
           <span class="flow-num">3</span>
-          <h3>The network</h3>
-          <p>ResNet18 reads it and scores all six defects.</p>
+          <h3>Segmentation</h3>
+          <p>Otsu thresholding marks the bright regions; Canny finds the edges.</p>
         </li>
         <li class="flow-step reveal">
           <span class="flow-num">4</span>
-          <h3>The answer</h3>
-          <p>The top defect, its confidence, and the heatmap.</p>
+          <h3>Features</h3>
+          <p>32 numbers: intensity statistics, a 16-bin histogram, gradient measures and two segmentation ratios.</p>
+        </li>
+        <li class="flow-step reveal">
+          <span class="flow-num">5</span>
+          <h3>Scaling and PCA</h3>
+          <p>Z-score every feature, then keep the 10 components that hold 95% of the variance.</p>
+        </li>
+        <li class="flow-step reveal">
+          <span class="flow-num">6</span>
+          <h3>Classification</h3>
+          <p>KNN finds the nearest labelled picture and returns its class.</p>
         </li>
       </ol>
       <div class="chain reveal" aria-label="Steps the image passes through">
-        <span>Photo</span><span>Grey</span><span>Resize</span><span>Network</span><span>Scores</span><span class="on">Top pick</span><span class="on">Heatmap</span><span>Saved</span>
+        <span>Photo</span><span>Grey</span><span>Resize</span><span>CLAHE</span><span>Otsu</span><span>Canny</span><span>32 features</span><span class="on">10 PCA</span><span class="on">KNN</span>
       </div>
-      <p class="note reveal">The first two steps happen to every image before the network sees it.</p>
+      <p class="note reveal">Steps 1 to 5 are the same for every image. Only the last one is a decision.</p>
     </div>
   </section>
 
-  <!-- NETWORK -->
-  <section class="section section-alt" id="network">
+  <!-- FEATURES -->
+  <section class="section section-alt" id="features">
     <div class="wrap">
       <div class="section-head reveal">
-        <p class="eyebrow">The Network</p>
-        <h2>Why start from a trained network</h2>
-        <div class="rule" aria-hidden="true"></div>
-      </div>
-      <div class="grid grid-2 compare">
-        <article class="compare-col reveal">
-          <h3 class="compare-title muted">Starting from zero</h3>
-          <ul class="ticks">
-            <li>Every filter is learned from our images.</li>
-            <li>Needs thousands of pictures to work well.</li>
-            <li>Slow: many passes over the data.</li>
-            <li>On a small set it memorises instead of learning.</li>
-          </ul>
-        </article>
-        <article class="compare-col accent reveal">
-          <h3 class="compare-title">Starting from a trained eye</h3>
-          <ul class="ticks">
-            <li>ResNet18 already knows edges and textures.</li>
-            <li>We replace the last layer with six outputs.</li>
-            <li>Training adapts the whole network to steel.</li>
-            <li>The default run is short: 15 epochs.</li>
-          </ul>
-        </article>
-      </div>
-      <p class="note reveal">The last layer is the only new part. Everything under it starts from something that already sees.</p>
-    </div>
-  </section>
-
-  <!-- HEATMAP -->
-  <section class="section" id="heatmap">
-    <div class="wrap">
-      <div class="section-head reveal">
-        <p class="eyebrow">The Heatmap</p>
-        <h2>The heatmap: where it looked</h2>
+        <p class="eyebrow">The Features</p>
+        <h2>The 32 numbers a picture becomes</h2>
         <div class="rule" aria-hidden="true"></div>
       </div>
       <div class="grid grid-2">
         <article class="card reveal">
-          <h3>What it shows</h3>
+          <h3>Intensity statistics &mdash; 7</h3>
           <ul class="ticks">
-            <li>A colour map laid over the same image.</li>
-            <li>Hot means the network leaned on that spot.</li>
-            <li>Cooler areas had weaker positive support for the predicted class.</li>
+            <li>Mean and standard deviation of the pixels.</li>
+            <li>Skewness and kurtosis: is the surface mostly flat, or pulled to one side.</li>
+            <li>The 25th, 50th and 75th percentiles.</li>
           </ul>
         </article>
         <article class="card reveal">
-          <h3>Why it matters</h3>
+          <h3>Intensity histogram &mdash; 16</h3>
           <ul class="ticks">
-            <li>You can check it looks at the defect.</li>
-            <li>The map can help you spot what the model relied on when it gets a prediction wrong.</li>
-            <li>It is evidence, not a second answer.</li>
+            <li>How the pixels spread over 16 brightness bins.</li>
+            <li>Normalised, so every picture sums to one.</li>
+            <li>This is what separates a dark inclusion from a bright patch.</li>
+          </ul>
+        </article>
+        <article class="card reveal">
+          <h3>Gradient and texture &mdash; 7</h3>
+          <ul class="ticks">
+            <li>Sobel gradients left to right and top to bottom: mean and spread of each.</li>
+            <li>Gradient magnitude: mean and spread.</li>
+            <li>Laplacian variance, a blunt measure of how much fine detail there is.</li>
+          </ul>
+        </article>
+        <article class="card reveal">
+          <h3>Segmentation shape &mdash; 2</h3>
+          <ul class="ticks">
+            <li>Foreground ratio: the share of pixels above the Otsu threshold.</li>
+            <li>Edge density: the share of pixels Canny marks as an edge.</li>
+            <li>Both are ratios, so they do not depend on picture size.</li>
           </ul>
         </article>
       </div>
-      <p class="note reveal">The heatmap is a coarse explanation of one prediction, not a measured defect boundary.</p>
+      <p class="note reveal">32 features, 10 components, one decision. The model never sees the picture itself, only these numbers.</p>
+    </div>
+  </section>
+
+  <!-- CLASSIFIER -->
+  <section class="section" id="classifier">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Classifier</p>
+        <h2>Nearest neighbours, and why K is one</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-2 compare">
+        <article class="compare-col reveal">
+          <h3 class="compare-title">How it decides</h3>
+          <ul class="ticks">
+            <li>Standardise the 32 features with the training mean and scale.</li>
+            <li>Project onto the 10 PCA components fitted on the training set.</li>
+            <li>Measure the Euclidean distance to every labelled picture.</li>
+            <li>The nearest one votes, weighted by distance.</li>
+          </ul>
+        </article>
+        <article class="compare-col accent reveal">
+          <h3 class="compare-title">Why K = 1</h3>
+          <ul class="ticks">
+            <li>K was picked by the elbow method: 5-fold cross-validation over K = 1 to 19.</li>
+            <li>K = 1 gave the lowest error, so that is what the model uses.</li>
+            <li>It is also the cheapest: one pass over 1,080 stored vectors.</li>
+            <li>Four other classifiers were trained on the same features for comparison.</li>
+          </ul>
+        </article>
+      </div>
+      <figure class="figure reveal">
+        <img src="images/elbow-curve.png" alt="Cross-validation error rate for KNN against K from 1 to 19; the error is lowest at K equal to 1." width="1440" height="840" loading="lazy">
+        <figcaption>
+          <strong>The elbow curve</strong> on the training split. Error rises as K grows, so the smallest K wins.
+        </figcaption>
+      </figure>
+      <p class="note reveal">No network, no training loop: the decision is a distance to 1,080 stored feature vectors.</p>
+    </div>
+  </section>
+
+  <!-- SEGMENTATION -->
+  <section class="section section-alt" id="segmentation">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <p class="eyebrow">The Segmentation</p>
+        <h2>What the mask and the edge map are for</h2>
+        <div class="rule" aria-hidden="true"></div>
+      </div>
+      <div class="grid grid-2">
+        <article class="card reveal">
+          <h3>Otsu: region-based</h3>
+          <ul class="ticks">
+            <li>Splits the enhanced image into bright and dark with one threshold.</li>
+            <li>The threshold is chosen so the two groups separate as far as possible.</li>
+            <li>The share of bright pixels becomes one feature.</li>
+          </ul>
+        </article>
+        <article class="card reveal">
+          <h3>Canny: boundary-based</h3>
+          <ul class="ticks">
+            <li>Marks pixels where the brightness changes sharply: 50 low, 150 high.</li>
+            <li>Faint edges survive only when they connect to a strong one.</li>
+            <li>The share of edge pixels becomes the last feature.</li>
+          </ul>
+        </article>
+      </div>
+      <p class="note reveal">Both are shown in the demo above, on the same 128 by 128 image the features are measured on. Neither is a defect boundary.</p>
     </div>
   </section>
 
   <!-- RESULTS -->
-  <section class="section section-alt" id="results">
+  <section class="section" id="results">
     <div class="wrap">
       <div class="section-head reveal">
         <p class="eyebrow">The Results</p>
@@ -279,26 +345,26 @@
 
       <div class="stats">
         <div class="stat reveal">
-          <span class="stat-num" data-count="99.63" data-decimals="2" data-suffix="%">99.63%</span>
+          <span class="stat-num" data-count="95.28" data-decimals="2" data-suffix="%">95.28%</span>
           <span class="stat-label">test accuracy</span>
         </div>
         <div class="stat reveal">
-          <span class="stat-num" data-count="269" data-decimals="0" data-suffix=" / 270">269 / 270</span>
+          <span class="stat-num" data-count="343" data-decimals="0" data-suffix=" / 360">343 / 360</span>
           <span class="stat-label">test images correct</span>
         </div>
         <div class="stat reveal">
-          <span class="stat-num" data-count="3.4" data-decimals="1" data-suffix=" ms">3.4 ms</span>
-          <span class="stat-label">per image on CPU</span>
+          <span class="stat-num" data-count="32" data-decimals="0" data-suffix="">32</span>
+          <span class="stat-label">features per image</span>
         </div>
       </div>
 
       <div class="results-grid">
         <figure class="figure reveal">
           <button class="figure-btn" id="matrix-open" type="button" aria-label="Open the confusion matrix at full size">
-            <img src="images/confusion-matrix.png" alt="Confusion matrix over the 270 test images for the six defect classes: every cell is correct except one scratches image predicted as inclusion." width="900" height="750" loading="lazy">
+            <img src="images/confusion-matrix.png" alt="Confusion matrix over the 360 test images for the six defect classes. Most images fall on the diagonal; inclusion, pitted surface and scratches account for the 17 errors." width="1440" height="1120" loading="lazy">
           </button>
           <figcaption>
-            <strong>Confusion matrix</strong> on the test set. Rows are the true class, columns the predicted class. One image is off the diagonal: a scratch read as an inclusion.
+            <strong>Confusion matrix</strong> on the test set. Rows are the true class, columns the predicted class. 17 of 360 images are off the diagonal, mostly inclusion and pitted surface read as scratches.
           </figcaption>
         </figure>
 
@@ -315,28 +381,57 @@
               </tr>
             </thead>
             <tbody>
-              <tr><th scope="row">crazing</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
-              <tr><th scope="row">inclusion</th><td class="off">0.9783</td><td>1.0000</td><td>0.9890</td><td>45</td></tr>
-              <tr><th scope="row">patches</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
-              <tr><th scope="row">pitted_surface</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
-              <tr><th scope="row">rolled-in_scale</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>45</td></tr>
-              <tr><th scope="row">scratches</th><td>1.0000</td><td class="off">0.9778</td><td>0.9888</td><td>45</td></tr>
+              <tr><th scope="row">crazing</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>60</td></tr>
+              <tr><th scope="row">inclusion</th><td class="off">0.9032</td><td>0.9333</td><td>0.9180</td><td>60</td></tr>
+              <tr><th scope="row">patches</th><td>1.0000</td><td>1.0000</td><td>1.0000</td><td>60</td></tr>
+              <tr><th scope="row">pitted_surface</th><td>0.9153</td><td class="off">0.9000</td><td>0.9076</td><td>60</td></tr>
+              <tr><th scope="row">rolled-in_scale</th><td>1.0000</td><td>0.9667</td><td>0.9831</td><td>60</td></tr>
+              <tr><th scope="row">scratches</th><td class="off">0.9016</td><td>0.9167</td><td>0.9091</td><td>60</td></tr>
             </tbody>
             <tfoot>
-              <tr><th scope="row">accuracy</th><td>&mdash;</td><td>&mdash;</td><td>0.9963</td><td>270</td></tr>
-              <tr><th scope="row">macro avg</th><td>0.9964</td><td>0.9963</td><td>0.9963</td><td>270</td></tr>
-              <tr><th scope="row">weighted avg</th><td>0.9964</td><td>0.9963</td><td>0.9963</td><td>270</td></tr>
+              <tr><th scope="row">accuracy</th><td>&mdash;</td><td>&mdash;</td><td>0.9528</td><td>360</td></tr>
+              <tr><th scope="row">macro avg</th><td>0.9534</td><td>0.9528</td><td>0.9530</td><td>360</td></tr>
             </tfoot>
           </table>
         </div>
       </div>
 
-      <p class="note reveal">One error in 270: a scratch read as an inclusion. That is the entire gap between 99.63% and 100%.</p>
+      <div class="results-grid second">
+        <figure class="figure reveal">
+          <img src="images/model-comparison.png" alt="Bar chart of macro F1 for the five classifiers: KNN 0.953, random forest 0.945, AdaBoost 0.897, decision tree 0.882, naive Bayes 0.854." width="1440" height="840" loading="lazy">
+          <figcaption>
+            <strong>Five classifiers, one feature set</strong>, scored on the same 360 test images. KNN came out on top on macro F1.
+          </figcaption>
+        </figure>
+
+        <div class="table-wrap reveal">
+          <table class="metrics">
+            <caption>Five classifiers, same 32 features and split</caption>
+            <thead>
+              <tr>
+                <th scope="col">Classifier</th>
+                <th scope="col">5-fold CV</th>
+                <th scope="col">Test</th>
+                <th scope="col">F1</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">KNN (K=1, weighted)</th><td>0.9491</td><td>0.9528</td><td>0.9530</td></tr>
+              <tr><th scope="row">Random forest</th><td>0.9519</td><td>0.9444</td><td>0.9447</td></tr>
+              <tr><th scope="row">AdaBoost</th><td>0.9000</td><td>0.8972</td><td>0.8969</td></tr>
+              <tr><th scope="row">Decision tree</th><td>0.9093</td><td>0.8806</td><td>0.8816</td></tr>
+              <tr><th scope="row">Gaussian naive Bayes</th><td>0.8759</td><td>0.8500</td><td>0.8540</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="note reveal">KNN won on the test split's macro F1. Random forest was close and had the slightly better cross-validation score, so the gap between the top two is inside the noise of one split.</p>
     </div>
   </section>
 
   <!-- LIMITS -->
-  <section class="section" id="limits">
+  <section class="section section-alt" id="limits">
     <div class="wrap">
       <div class="section-head reveal">
         <p class="eyebrow">The Limit</p>
@@ -349,7 +444,7 @@
           <ul class="ticks">
             <li>A classifier: one defect, one label.</li>
             <li>The picture is already cropped around it.</li>
-            <li>The answer comes with a confidence.</li>
+            <li>The answer comes with a distance to every class, not a guarantee.</li>
           </ul>
         </article>
         <article class="compare-col not reveal">
@@ -357,7 +452,7 @@
           <ul class="ticks">
             <li>A detector: it will not find several defects in one wide photo.</li>
             <li>It does not draw a box around the defect.</li>
-            <li>That needs a different dataset and a different model.</li>
+            <li>It cannot say a surface is defect-free; six classes are all it knows.</li>
           </ul>
         </article>
       </div>
@@ -366,7 +461,7 @@
   </section>
 
   <!-- STACK -->
-  <section class="section section-alt" id="stack">
+  <section class="section" id="stack">
     <div class="wrap">
       <div class="section-head reveal">
         <p class="eyebrow">Built With</p>
@@ -375,19 +470,19 @@
       </div>
       <div class="stack">
         <div class="stack-item reveal">
-          <h3>PyTorch</h3>
-          <p>The framework the model is written in.</p>
+          <h3>Python</h3>
+          <p>The language the training pipeline is written in.</p>
         </div>
         <div class="stack-item reveal">
-          <h3>ResNet18</h3>
-          <p>A network pretrained on millions of images, with its last layer replaced by six outputs.</p>
+          <h3>OpenCV</h3>
+          <p>Greyscale, resize, blur, CLAHE, Otsu, Canny, Sobel and Laplacian: the image side of the pipeline.</p>
         </div>
         <div class="stack-item reveal">
-          <h3>Grad-CAM</h3>
-          <p>Draws the heatmap that shows where the answer came from.</p>
+          <h3>scikit-learn</h3>
+          <p>Standard scaling, PCA, the five classifiers and every metric on this page.</p>
         </div>
         <div class="stack-item reveal">
-          <h3>NEU-CLS</h3>
+          <h3>NEU-DET</h3>
           <p>The steel defect dataset: six classes, one defect per cropped picture.</p>
         </div>
       </div>
@@ -404,8 +499,8 @@
       </div>
       <div class="summary-lines reveal">
         <p>A steel surface photo goes in, a defect name comes out.</p>
-        <p>Six defect types, learned from a pretrained network.</p>
-        <p>And a heatmap that shows where it looked.</p>
+        <p>32 features measured on the enhanced image, 10 components after PCA.</p>
+        <p>And a KNN model that compares them with 1,080 labelled pictures.</p>
       </div>
     </div>
   </section>
@@ -422,10 +517,12 @@
 
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Confusion matrix, full size" hidden>
   <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close">&times;</button>
-  <img src="images/confusion-matrix.png" alt="Confusion matrix over the 270 test images for the six defect classes." width="900" height="750">
+  <img src="images/confusion-matrix.png" alt="Confusion matrix over the 360 test images for the six defect classes." width="1440" height="1120">
 </div>
 
 <script src="script.js"></script>
+<script src="runtime/model.js"></script>
+<script src="pipeline.js"></script>
 <script src="classifier.js"></script>
 </body>
 </html>
